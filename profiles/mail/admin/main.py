@@ -5,7 +5,7 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from model import Refusal,refuse,initial,projection,mutate,find,address
 from storage import Authority,atomic,encode,private_read,safe_directory,service_lock,syncdir,check_runtime
 from password import read_fd,read_tty
-EXITS={'MAIL_USAGE':2,'MAIL_VALIDATION':2,'MAIL_PASSWORD_INVALID':2,'MAIL_SECRET_INPUT_UNSAFE':2,'MAIL_NOT_FOUND':3,'MAIL_ADDRESS_CONFLICT':4,'MAIL_REVISION_CONFLICT':4,'MAIL_REQUEST_CONFLICT':4,'MAIL_DOMAIN_IN_USE':4,'MAIL_PURGE_REFERENCED':4,'MAIL_NOT_AUTHORIZED':5,'MAIL_RESOURCE_IDENTITY_MISMATCH':5,'MAIL_LOCK_BUSY':6,'MAIL_DEPENDENCY_UNAVAILABLE':6,'MAIL_APPLY_INCOMPLETE':7,'MAIL_RECOVERY_REQUIRED':7,'MAIL_STORAGE_UNSAFE':8,'MAIL_INTEGRITY_FAILURE':8,'SMTP_RECOVERY_UNQUALIFIED':8,'MAIL_CANCELLED':130}
+EXITS={'MAIL_USAGE':2,'MAIL_DOMAIN_DISABLED':4,'MAIL_VALIDATION':2,'MAIL_PASSWORD_INVALID':2,'MAIL_SECRET_INPUT_UNSAFE':2,'MAIL_NOT_FOUND':3,'MAIL_ADDRESS_CONFLICT':4,'MAIL_REVISION_CONFLICT':4,'MAIL_REQUEST_CONFLICT':4,'MAIL_DOMAIN_IN_USE':4,'MAIL_PURGE_REFERENCED':4,'MAIL_NOT_AUTHORIZED':5,'MAIL_RESOURCE_IDENTITY_MISMATCH':5,'MAIL_LOCK_BUSY':6,'MAIL_DEPENDENCY_UNAVAILABLE':6,'MAIL_APPLY_INCOMPLETE':7,'MAIL_RECOVERY_REQUIRED':7,'MAIL_STORAGE_UNSAFE':8,'MAIL_INTEGRITY_FAILURE':8,'SMTP_RECOVERY_UNQUALIFIED':8,'MAIL_CANCELLED':130}
 CURRENT=None
 HELP='''drumee-ctl --profile mail mail mailbox|alias|account OPERATION [ID|ADDRESS] --config FILE [--json]
 Mailbox: list show create update rename enable disable delete quota password purge
@@ -211,6 +211,16 @@ def execute(a,opts):
    bridge('purge-precheck',cfgfile,{'mailbox_id':selector,'backup_id':a.backup_id,'operation_id':a.request_id,'previous':revision},fd)
    nextstate=copy.deepcopy(state);obj=find(nextstate,'mailbox',selector,True);obj.update(purged=True,purge_backup_id=a.backup_id,retained_identity=True,purged_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
   else:
+   active_domains=[d for d in service['domains'] if not service.get('domain_states') or any(x['domain']==d and x['enabled'] and not x['deleted'] for x in service['domain_states'])]
+   if a.family=='mailbox' and a.verb in ('create','rename','enable'):
+    target=public_opts.get('to',selector) if a.verb!='enable' else find(state,'mailbox',selector,True)['address']
+    if target.split('@')[-1] not in active_domains:refuse('MAIL_DOMAIN_DISABLED')
+   if a.family=='alias' and a.verb in ('create','update'):
+    target=find(state,'mailbox',public_opts['mailbox'],True)['address'] if 'mailbox' in public_opts else None
+    if selector.split('@')[-1] not in active_domains or target and target.split('@')[-1] not in active_domains:refuse('MAIL_DOMAIN_DISABLED')
+   if a.family=='account' and a.verb in ('create','update','enable'):
+    existing={} if a.verb=='create' else find(state,'account',selector,True)
+    if any(v.split('@')[-1] not in active_domains for k in ('envelope_from','header_from') for v in public_opts.get(k,existing.get(k,[]))):refuse('MAIL_DOMAIN_DISABLED')
    nextstate,obj=mutate(state,a.family,a.verb,selector,public_opts,service['domains'],service['delivery']['default_quota_bytes'],service['listeners']['smtp25']['enabled'])
   if nextstate==state:
    data=sanitize(obj)
