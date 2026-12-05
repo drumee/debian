@@ -19,14 +19,15 @@ function administration(config,cfg) {
 function run(argv) {
   const operation = argv.shift(), opts = {};
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--execute") opts.execute = true;
+    if (argv[i] === "--next-config" && argv[i + 1]) opts.next_config = path.resolve(argv[++i]);
+    else if (argv[i] === "--execute") opts.execute = true;
     else if (argv[i] === "--config" && argv[i + 1]) opts.config = path.resolve(argv[++i]);
     else throw Error("MAIL_CLI_USAGE");
   }
-  if (!["validate", "plan", "install", "start", "stop", "restart", "status", "doctor", "backup", "restore", "preflight", "boot-unit"].includes(operation) || !opts.config) throw Error("MAIL_CLI_USAGE");
+  if (!["outbound-switch", "validate", "plan", "install", "start", "stop", "restart", "status", "doctor", "backup", "restore", "preflight", "boot-unit"].includes(operation) || !opts.config) throw Error("MAIL_CLI_USAGE");
   const cfg = require("./config.cjs").validate(JSON.parse(fs.readFileSync(opts.config)));
   if (cfg.distribution?.profile !== "mail") throw Error("MAIL_PROFILE_REQUIRED");
-  const M = api(), checked = M.validateMailService(cfg.service), activation = require("./private-activation.cjs").read(cfg);
+  const M = api(), checked = M.validateMailService(cfg.service), activation = require("./private-activation.cjs").read(cfg), professional = require("./professional-activation.cjs").read(cfg);
   if (!checked.valid) return { valid: false, diagnostics: checked.diagnostics };
   if (operation === "validate") return checked;
   if (operation === "boot-unit") return { unit: require("./boot-unit.cjs").render(opts.config, cfg) };
@@ -44,28 +45,38 @@ function run(argv) {
     return prepared;
   };
   if (operation === "doctor") {
-    const value=M.observeMailService(loadState(), { authorized: true, activation, ...cfg.monitoring }),managed=administration(opts.config,cfg);
+    const value=M.observeMailService(loadState(), { authorized: true, professional, activation, ...cfg.monitoring }),managed=administration(opts.config,cfg);
     if(managed){value.administration=managed;if(!managed.available||managed.pending_operation){value.healthy=false;if(!value.alerts.some(x=>x.code==="MAIL_GENERATION_INCOMPLETE"))value.alerts.push({code:"MAIL_GENERATION_INCOMPLETE",source:"administrative-journal"});}}
     return value;
   }
   if (operation === "status") {
-    const value=M.operateMailService(loadState(), "status", { authorized: true, activation }),managed=administration(opts.config,cfg);if(managed)value.administration=managed;return value;
+    const value=M.operateMailService(loadState(), "status", { authorized: true, professional, activation }),managed=administration(opts.config,cfg);if(managed)value.administration=managed;return value;
   }
-  if (operation === "preflight") return M.operateMailService(loadState(), "preflight", { authorized: true, activation });
+  if (operation === "preflight") return M.operateMailService(loadState(), "preflight", { authorized: true, professional, activation });
   if (!opts.execute) throw Error("MAIL_EXECUTION_AUTHORIZATION_REQUIRED");
+  if (operation === "outbound-switch") {
+    if (!opts.next_config || !cfg.acceptance || activation) throw Error("MAIL_OUTBOUND_TARGET_QUALIFICATION_REQUIRED");
+    const next = require("./config.cjs").validate(JSON.parse(readPrivate(opts.next_config)));
+    if (!next.acceptance || next.acceptance_private_listener !== cfg.acceptance_private_listener || require("./private-activation.cjs").read(next)) throw Error("MAIL_OUTBOUND_TARGET_QUALIFICATION_REQUIRED");
+    const current = loadState(), registry = JSON.parse(readPrivate(current.root + "/durable/registry/public/current.json"));
+    const before = M.planMailService(cfg.service, {registry,secret_sources:cfg.secret_sources});
+    const after = M.planMailService(next.service, {registry,secret_sources:next.secret_sources});
+    const prepared = M.switchMailOutbound(current,before,after,{authorized:true,acceptance:true});
+    return {switched:true,revision:prepared.revision,mode:next.service.outbound.mode,started:false,queue_retained:true};
+  }
   if (operation === "install") {
     // Installation is bootstrap only. Existing administrative generations must
     // be retained on rerun; changes use the guarded administration protocol.
-    if (fs.existsSync(state)) return M.operateMailService(loadState(), "start", { authorized: true, activation, acceptance: cfg.acceptance === true });
+    if (fs.existsSync(state)) return M.operateMailService(loadState(), "start", { authorized: true, professional, activation, acceptance: cfg.acceptance === true });
     const verifiers = JSON.parse(readPrivate(cfg.verifiers_file));
     const plan = M.planMailService(cfg.service, { registry: JSON.parse(readPrivate(cfg.registry_file)), secret_sources: cfg.secret_sources });
-    const prepared = M.prepareMailService(plan, { authorized: true, activation, acceptance: cfg.acceptance === true, private_bind: cfg.acceptance_private_listener === true, verifiers });
+    const prepared = M.prepareMailService(plan, { authorized: true, professional, activation, acceptance: cfg.acceptance === true, private_bind: cfg.acceptance_private_listener === true, verifiers });
     if (fs.existsSync(state)) {
       if (JSON.stringify(JSON.parse(fs.readFileSync(state))) !== JSON.stringify(prepared)) throw Error("MAIL_PREPARED_REVISION_CONFLICT");
     } else fs.writeFileSync(state, JSON.stringify(prepared), { mode: 0o600, flag: "wx" });
-    return M.operateMailService(prepared, "start", { authorized: true, activation, acceptance: cfg.acceptance === true });
+    return M.operateMailService(prepared, "start", { authorized: true, professional, activation, acceptance: cfg.acceptance === true });
   }
-  return M.operateMailService(loadState(), operation, { authorized: true, activation, acceptance: cfg.acceptance === true });
+  return M.operateMailService(loadState(), operation, { authorized: true, professional, activation, acceptance: cfg.acceptance === true });
 }
 try { console.log(JSON.stringify(run(process.argv.slice(2)))); }
 catch (error) { console.log(JSON.stringify({ ok: false, code: /^[A-Z0-9_]+$/.test(error.code || error.message) ? error.code || error.message : "MAIL_OPERATION_FAILED" })); process.exitCode = 1; }

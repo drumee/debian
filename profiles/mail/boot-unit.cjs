@@ -11,7 +11,7 @@ function render(config, cfg) {
 Description=Drumee independent mail ${cfg.service.deployment.project}
 Requires=docker.service
 After=docker.service local-fs.target
-RequiresMountsFor=${["spool", "mailboxes", "registry", "operator-state", "policy-state", "tls"].map(name => quote(cfg.service.deployment.root + "/durable/" + name)).join(" ")}
+RequiresMountsFor=${["spool", "mailboxes", "registry", "operator-state", "policy-state", "tls"].map(name => quote(cfg.service.deployment.root + "/durable/" + name)).concat(cfg.service.mailbox_backup?[quote(cfg.service.deployment.backup_root)]:[]).join(" ")}
 
 [Service]
 Type=oneshot
