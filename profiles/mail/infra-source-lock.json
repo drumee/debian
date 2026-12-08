@@ -1,8 +1,8 @@
 {
   "acquisition": "local-unpublished-archive",
-  "revision": "f0e4cced9455b1cf1628ad00ab78aa49bf383e31",
-  "sha256": "d93945a075a9b930133b855fc2dc00f6091082f2d005a5c824595fc5c522e94b",
-  "integrity": "sha512-ptOuI9S3rfvRlXcUzrKhInrIcPLRptbPg0o34+Umy+OgK2JzMq9qN+lgBGRnZU4ZFpTI6KXygZCFltELdeA6VA==",
+  "revision": "f2d6f5dc2536f8a9c5079a64f4322d948443adf3",
+  "sha256": "a1252edb95a984c97c2f6e40937aadd1e27eb964e58b30f639b686ba39f140fe",
+  "integrity": "sha512-6KUpegx4VQmSXfdUA8Ss9dPzaC48+iLeWBdFgmn6azks7gxH8xQUY/U87Z4Qqb8hQXpTh522TraSZMYFd3gNmg==",
   "files": {
     "LICENSE": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
     "capabilities/tls/acme.js": "5dc9ac5ffe58409db5614bbb2cab52e4db6b80c2e70540abe2de1623da959fc6",
@@ -11,7 +11,7 @@
     "lib/contracts-v2.js": "d7bef76996f62e8d45c62f70fd6706499175cf56cc0b22bf5e1847e2ee4bc7cd",
     "lib/diagnostics.js": "902ac905c2f5cd33a10b51e454affdd9749de148d758be063d1c16d149da908e",
     "lifecycle/docker.js": "9648b460636cb8ddbfe980abc9e09887437058251d69de9e45813c73e7528406",
-    "capabilities/mail-service/domains.js": "c0e36b7f45adb6c958324e67536ad866be685df15ad0c7b43e2e8ad7123e730e",
+    "capabilities/mail-service/domains.js": "014ca90b2f188c93d35d828e58abc0036a1e01e385bc3733dc7f76c0a4fd331c",
     "capabilities/mail-service/exposure.js": "af411b3b246f16db624b1e06f4e1659303a6ee7209fff6a5985c05c55657af69",
     "lifecycle/external-gateway.js": "ec5239586f65289584d1a4d1b11e40aa8de48103f1b9162a4b5163383f00b6e5",
     "lib/filesystem-safety.js": "ace4ad1c9bc8031a9fd2ad9b8d6a9bb6c3687bc22f78e626648534780fd35f03",
@@ -19,7 +19,7 @@
     "capabilities/database/index.js": "8787cae326c6449c115cbf5e8ec1cd2d48005254df5c903f545f777d3db3e8b5",
     "capabilities/dns/index.js": "a42c4f892fc68f66e2e9e0d15c42e314424641f0e0201013dbb089152e68d269",
     "capabilities/http/nginx/index.js": "38cb9406d19d5aaaf9650be4348a4c33547fe636ad30dcb54001e55f64a973ad",
-    "capabilities/mail-service/index.js": "4e4315bf28e31601d7bc43f70a81fa0f560ac237f229dc43d01f592315ab6dd4",
+    "capabilities/mail-service/index.js": "ebfc325590ca1440b3f265a975788cca97feb22e024ac549ebc150c954c2f5d2",
     "capabilities/mail/index.js": "2deaf9f877fd18794bfd89dabdb77efffda4822e669c743899a7935d3a31c5b2",
     "capabilities/redis/index.js": "93db0bceca084bbc3af4660204914e4cc43e161a1cca1985587c93a163aa8631",
     "capabilities/secrets/index.js": "a5fd4c392efbbb8b4d7d1d5fd3967a6e10b07d3772e4ef3b6aa7108a57883694",
@@ -53,15 +53,15 @@
     "lifecycle/transitions.js": "5759269e9fe511fb69d5f5b31fbd52cc3fe53e2c8c5f810c6c08d2cf27caf764",
     "capabilities/mail-service/validation.js": "ee0d09b8d5fe699646043e3b0f783de76a243bf74e5481fa15287d36d942cbd9",
     "lib/validation.js": "f71a90005e1a742c7dde024cc67b0eb1a1436bfaa991bfb2fea633ebe6cee1cd",
-    "package.json": "1f137f0026dd50cf3bb6a3eece0ffc03e88026ec28336dc144e7ec5307b050cf",
+    "package.json": "d5020ef61b83578db4a0dd97e7ef1bc5269aeb626fcb1d0a2937cf6f7c5a1627",
     "capabilities/mail-service/schema.json": "7583297c3fa7cb793452b214e9821a0d3b899ce269ef33e497982b40657a9fdf",
-    "CHANGELOG.md": "c992178759c1cfe844bc0c99c7a85c32649ceca70d646fe2d19b70b51411c8c2",
+    "CHANGELOG.md": "0c8afbb86e6b07bc979945562d12098508906564319e1269565f8ab2b55ca806",
     "PROVENANCE.md": "41e32a9c721ebeab8a687b9417464f86d34526f91c15f789648486fd7c5d463a",
     "README.md": "8c7fdba1ce64379ff9c876e1f8fa65a90eb593b6b69412cd36fb50485c05b7a2",
     "capabilities/docker/Dockerfile.services": "7d8750840f4baf9f6592c0a160252f8aae0271c15bb083f2aa070e6779a29fad",
-    "capabilities/mail-service/index.d.ts": "6facbcb370ec83d97995b71e8a686a91c6c8e9832e40ec324b516841b439c216",
+    "capabilities/mail-service/index.d.ts": "976fd44022426cd173686a1fddf245173c220334c09a48c43b043a5ef987ebb0",
     "index.d.ts": "e625fb10e140bd44edf4933319b30d4019bb722aa15f336204a1a25275c70bbc",
     "lifecycle/index.d.ts": "eb19c680376d062a5c67ef8e33dd84deb9db2a9d68a8d040308a452243ad915b"
   },
-  "version": "0.1.0-alpha.7-mail07c.4"
+  "version": "0.1.0-alpha.7-mail07c.5"
 }
