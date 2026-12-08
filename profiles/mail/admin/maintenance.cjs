@@ -61,7 +61,7 @@ function execute(argv){
  }
  const previous=M.planMailService(cfg.service,{registry,secret_sources:cfg.secret_sources});
  if(family==="identity"&&action!=="set")throw Error("MAIL_CLI_USAGE");
- const next=family==="identity"?M.planMailService({...cfg.service,hostname:selector},{registry,secret_sources:cfg.secret_sources}):family==="upgrade"?previous:M.planMailDomainChange(previous,{domain:selector,action,...(opts.selector?{selector:opts.selector}:{}),...(opts["key-ref"]?{key_ref:opts["key-ref"]}:{}),...(opts["key-file"]?{key_file:opts["key-file"]}:{})});
+ const next=family==="identity"?M.planMailIdentityChange(previous,selector):family==="upgrade"?previous:M.planMailDomainChange(previous,{domain:selector,action,...(opts.selector?{selector:opts.selector}:{}),...(opts["key-ref"]?{key_ref:opts["key-ref"]}:{}),...(opts["key-file"]?{key_file:opts["key-file"]}:{})});
  journal={id,intent_hash:hash,intent,phase:"prepared",previous:current,previous_config:cfg,next_config:{...cfg,service:next.spec,secret_sources:next.secret_sources}};
  F.atomic(file,JSON.stringify(journal));F.atomic(state+"/professional-maintenance-pending",JSON.stringify({id}));
  M.operateMailService(current,"stop",context);
