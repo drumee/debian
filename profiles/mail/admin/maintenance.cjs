@@ -4,9 +4,9 @@ process.umask(0o077);
 const M=require("../consumer.cjs").api(),F=require("../.cache/consumer/node_modules/@drumee/infra-layer/lib/filesystem-safety.js");
 const read=file=>JSON.parse(F.read(file,true));
 function execute(argv){
- const family=argv.shift(),action=["domain","tls"].includes(family)?argv.shift():family,selector=argv.shift(),opts={};
+ const family=argv.shift(),action=["domain","identity","tls"].includes(family)?argv.shift():family,selector=argv.shift(),opts={};
  for(let i=0;i<argv.length;i++){const arg=argv[i];if(["--execute","--json","--resume"].includes(arg))opts[arg.slice(2)]=true;else if(["--config","--if-revision","--request-id","--selector","--key-ref","--key-file","--certificate-file","--ca-file","--backup-id","--confirm-mailbox","--decision"].includes(arg)&&argv[i+1])opts[arg.slice(2)]=argv[++i];else throw Error("MAIL_CLI_USAGE");}
- if(!opts.config||!opts.execute||!selector||!["domain","backup-mailbox","restore-mailbox","upgrade","tls"].includes(family))throw Error("MAIL_CLI_USAGE");
+ if(!opts.config||!opts.execute||!selector||!["domain","identity","backup-mailbox","restore-mailbox","upgrade","tls"].includes(family))throw Error("MAIL_CLI_USAGE");
  const cfg=require("../config.cjs").validate(read(opts.config)),root=cfg.service.deployment.root,state=root+"/durable/operator-state",id=opts["request-id"]||crypto.randomUUID();
  if(!/^[a-f0-9-]{36}$/.test(id))throw Error("MAIL_REQUEST_INVALID");
  const file=state+"/professional-request-"+id+".json",intent={family,action,selector,options:Object.fromEntries(Object.entries(opts).filter(([k])=>!["execute","json","request-id","decision"].includes(k)))};
@@ -16,7 +16,7 @@ function execute(argv){
  let current=read(state+"/prepared.json"),professional=require("../professional-activation.cjs").read(cfg);
  function liveFingerprint(){const target=fs.readlinkSync(root+"/durable/tls/current");if(!/^generation-[a-f0-9]{64}$/.test(target))throw Error("MAIL_TLS_PROJECTION_MISMATCH");return new crypto.X509Certificate(F.read(root+"/durable/tls/"+target+"/certificate.pem")).fingerprint256;}
  let context={authorized:true,activation:require("../private-activation.cjs").read(cfg),professional,acceptance:cfg.acceptance,maintenance_id:id};
- if(family==="domain"&&action==="reconcile"){
+ if(["domain","identity"].includes(family)&&action==="reconcile"){
   if(!journal||!["commit","rollback"].includes(opts.decision))throw Error("MAIL_RECOVERY_REQUIRED");
   const native=read(state+"/domain-transition.json");
   if(native.phase!=="completed")current=M.recoverMailDomainChange(journal.previous,opts.decision,{...context,professional:journal.previous.professional_activation,next_professional:journal.next_config?.professional_activation_value});
@@ -54,17 +54,18 @@ function execute(argv){
  if(opts["if-revision"]!==current.revision)throw Error("MAIL_REVISION_CONFLICT");
  M.operateMailService(current,"preflight",context);
  const registry=read(root+"/durable/registry/public/current.json");
- if(family!=="domain"&&family!=="upgrade"){
+ if(!["domain","identity","upgrade"].includes(family)){
   const box=registry.mailboxes.find(b=>b.id===selector||b.address===selector);if(!box)throw Error("MAIL_NOT_FOUND");
   const result=family==="backup-mailbox"?M.backupMailMailbox(current,box.id,context):M.restoreMailMailbox(current,opts["backup-id"],box.id,{...context,confirm_mailbox:opts["confirm-mailbox"],resume:opts.resume===true});
   F.atomic(file,JSON.stringify({id,intent_hash:hash,phase:"complete",result}));return result;
  }
  const previous=M.planMailService(cfg.service,{registry,secret_sources:cfg.secret_sources});
- const next=family==="upgrade"?previous:M.planMailDomainChange(previous,{domain:selector,action,...(opts.selector?{selector:opts.selector}:{}),...(opts["key-ref"]?{key_ref:opts["key-ref"]}:{}),...(opts["key-file"]?{key_file:opts["key-file"]}:{})});
+ if(family==="identity"&&action!=="set")throw Error("MAIL_CLI_USAGE");
+ const next=family==="identity"?M.planMailService({...cfg.service,hostname:selector},{registry,secret_sources:cfg.secret_sources}):family==="upgrade"?previous:M.planMailDomainChange(previous,{domain:selector,action,...(opts.selector?{selector:opts.selector}:{}),...(opts["key-ref"]?{key_ref:opts["key-ref"]}:{}),...(opts["key-file"]?{key_file:opts["key-file"]}:{})});
  journal={id,intent_hash:hash,intent,phase:"prepared",previous:current,previous_config:cfg,next_config:{...cfg,service:next.spec,secret_sources:next.secret_sources}};
  F.atomic(file,JSON.stringify(journal));F.atomic(state+"/professional-maintenance-pending",JSON.stringify({id}));
  M.operateMailService(current,"stop",context);
- current=family==="upgrade"?M.upgradeMailService(current,next,context):M.changeMailDomains(current,previous,next,context);
+ current=family==="upgrade"?M.upgradeMailService(current,next,context):M.changeMailDomains(current,previous,next,{...context,identity_change:family==="identity"});
  journal.phase="committed";journal.next_config.professional_activation_value=current.professional_activation;F.atomic(file,JSON.stringify(journal));
  return finish(current,journal.next_config,journal);
  function finish(selected,configuration,record){

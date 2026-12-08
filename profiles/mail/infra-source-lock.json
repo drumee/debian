@@ -1,8 +1,8 @@
 {
   "acquisition": "local-unpublished-archive",
-  "revision": "b09322f9712a8d94c35d0883c42d2ef3fe3a3f7f",
-  "sha256": "31907437f7ee312ad395e601154499d7e89ceb3704d509820d23ab421c2d1b0f",
-  "integrity": "sha512-NsOsB6QU59gSzYXjYlzJsxNSdCV/eGeDmCXHQehZnsbs6nQ0Tm7dC1IZZ49h7lrk0AC5ymecy7RK+OyycU6jvg==",
+  "revision": "06c2f077ee6650fa51e4fcf572c1b3058e499b49",
+  "sha256": "ebbbeed36a5dc37497209c2c05338fa3dfdcfb91fa6244e48f6175a795cee7a2",
+  "integrity": "sha512-PyF5KuyTdS8zmUNsJL/24YqTXBOWH/hUaYQ+X2I3TyaS5oqZCR697dh1TE6L4xhvFS7VUiylMUdB0DUt+KjYig==",
   "files": {
     "LICENSE": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
     "capabilities/tls/acme.js": "5dc9ac5ffe58409db5614bbb2cab52e4db6b80c2e70540abe2de1623da959fc6",
@@ -11,7 +11,7 @@
     "lib/contracts-v2.js": "d7bef76996f62e8d45c62f70fd6706499175cf56cc0b22bf5e1847e2ee4bc7cd",
     "lib/diagnostics.js": "902ac905c2f5cd33a10b51e454affdd9749de148d758be063d1c16d149da908e",
     "lifecycle/docker.js": "9648b460636cb8ddbfe980abc9e09887437058251d69de9e45813c73e7528406",
-    "capabilities/mail-service/domains.js": "9d5ee40579a44b24d1160a7d032c89ab0833d50d895f5195f01a3991e3071782",
+    "capabilities/mail-service/domains.js": "5c17e80e9162f19c91b45eba2f4921b2e16f862624d9b8a9a661cadc91cee8ca",
     "capabilities/mail-service/exposure.js": "af411b3b246f16db624b1e06f4e1659303a6ee7209fff6a5985c05c55657af69",
     "lifecycle/external-gateway.js": "ec5239586f65289584d1a4d1b11e40aa8de48103f1b9162a4b5163383f00b6e5",
     "lib/filesystem-safety.js": "ace4ad1c9bc8031a9fd2ad9b8d6a9bb6c3687bc22f78e626648534780fd35f03",
@@ -33,10 +33,10 @@
     "adapters/docker/nginx.js": "b9b4d70bb5747a2805cd318bbd12cf7afa83647d3268b1c775f913a92fabcfd8",
     "lib/plan-v2.js": "069acac18ab76a4a03334c7cb9d06e95c9a9c9d8af7384070508df15a48e7cd1",
     "lib/plan.js": "2cb7526564bf26b2a1debc114828c46a2e16e7c959a70b279e2bf10e086e35b2",
-    "capabilities/mail-service/policy.js": "847010469be7e78e61f636be8bcd9917ad8177fde7d0b9034767628d31d65465",
+    "capabilities/mail-service/policy.js": "dec0b760307513256ffb7ddc058322e2f4eb056d45e920eb1eb1a3a86e55f387",
     "lifecycle/preparation.js": "c08092c8cf6dd24d52a4d9b7343fa23ac5cdc9aa85e3504301f4e2549bb77113",
     "capabilities/mail-service/private.js": "5a90fd2f06cd002bc11d35a2d6f38bcc4a5870fac5599a361bf7b4aeddab57fa",
-    "capabilities/mail-service/professional.js": "dc094226af6fbb451884fffb5957dc644ffc2c4a518cb136d8f6063eaabc5fee",
+    "capabilities/mail-service/professional.js": "204f330017d57ef014ce10f4553917d7c644e44a6e533251ebad3974b2e6dd88",
     "capabilities/mail-service/purge.js": "61617a97c47b47254a563dde8c3d059b9357952aeb35981b48c9538dc67f1de2",
     "lifecycle/recovery.js": "574c54c1db3f00167a473b9279f183c4e59e1d39b93733b093b4977d9e15a2ac",
     "capabilities/mail-service/render.js": "2e08b7fb5a92b30a36f02c2e6ec92e6d256b345b8db4bde59d3952d82353b87a",
@@ -53,15 +53,15 @@
     "lifecycle/transitions.js": "5759269e9fe511fb69d5f5b31fbd52cc3fe53e2c8c5f810c6c08d2cf27caf764",
     "capabilities/mail-service/validation.js": "ee0d09b8d5fe699646043e3b0f783de76a243bf74e5481fa15287d36d942cbd9",
     "lib/validation.js": "f71a90005e1a742c7dde024cc67b0eb1a1436bfaa991bfb2fea633ebe6cee1cd",
-    "package.json": "5b8a2a7d0bc311becc6a7e93bcfb3dd8e67ae64a5e7ee04ef344a66b3b6fa4a3",
+    "package.json": "b2b63a89f97198b3f42614ba5f6424a485f2de864fcd01cbadd89e29c3ce8b6d",
     "capabilities/mail-service/schema.json": "7583297c3fa7cb793452b214e9821a0d3b899ce269ef33e497982b40657a9fdf",
-    "CHANGELOG.md": "bb4f155bfebc1415e8be7b5e237b80c77ac2014f8741b3e6fe515fe478ffced4",
-    "PROVENANCE.md": "9e338b0e61432bad92328c8c2649cc28ee18193140f5b852fedddecd09c3765d",
+    "CHANGELOG.md": "f175276aefbf19be65329e837cd04ad1b6f72ad163859fabcde9075629af899b",
+    "PROVENANCE.md": "41e32a9c721ebeab8a687b9417464f86d34526f91c15f789648486fd7c5d463a",
     "README.md": "8c7fdba1ce64379ff9c876e1f8fa65a90eb593b6b69412cd36fb50485c05b7a2",
     "capabilities/docker/Dockerfile.services": "7d8750840f4baf9f6592c0a160252f8aae0271c15bb083f2aa070e6779a29fad",
     "capabilities/mail-service/index.d.ts": "239d6110654fe3ed169cb507bd32f2d39cc03f72abe5c362c5ea6363cb49542a",
     "index.d.ts": "e625fb10e140bd44edf4933319b30d4019bb722aa15f336204a1a25275c70bbc",
     "lifecycle/index.d.ts": "eb19c680376d062a5c67ef8e33dd84deb9db2a9d68a8d040308a452243ad915b"
   },
-  "version": "0.1.0-alpha.7-mail07ar.1"
+  "version": "0.1.0-alpha.7-mail07c.2"
 }
