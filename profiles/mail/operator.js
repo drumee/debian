@@ -8,6 +8,9 @@ function readPrivate(file) {
   if (!s.isFile() || s.nlink !== 1 || s.uid !== process.getuid() || (s.mode & 0o077)) throw Error("MAIL_PRIVATE_FILE_UNSAFE");
   return fs.readFileSync(file);
 }
+if (process.argv[2] === "mail" && ["domain","identity","sources","backup-mailbox","restore-mailbox","upgrade","tls"].includes(process.argv[3])) {
+ const result=require("node:child_process").spawnSync("/usr/bin/python3",[path.join(__dirname,"admin/maintenance.py"),...process.argv.slice(3)],{stdio:"inherit",env:{PATH:"/usr/bin:/bin",LANG:"C",LC_ALL:"C",HOME:"/"}});process.exit(result.status??7);
+}
 if (process.argv[2] === "mail") {
   const { spawnSync } = require("node:child_process");
   const args=process.argv.slice(3), i=args.includes("--help")?-1:args.findIndex(x=>x==="--password-fd"||x.startsWith("--password-fd="));

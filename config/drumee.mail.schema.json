@@ -152,6 +152,16 @@
                 "port",
                 "allowed_sources"
               ]
+            },
+            "dns_servers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "format": "ipv4"
+              }
             }
           },
           "required": [
@@ -282,7 +292,10 @@
           "additionalProperties": false,
           "properties": {
             "mode": {
-              "const": "direct-mx"
+              "enum": [
+                "direct-mx",
+                "smarthost"
+              ]
             },
             "tls": {
               "enum": [
@@ -329,6 +342,33 @@
               "minimum": 60,
               "maximum": 3600,
               "default": 300
+            },
+            "smarthost": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "user": {
+                  "type": "string"
+                },
+                "password_ref": {
+                  "type": "string",
+                  "pattern": "^secret:[a-z][a-z0-9-]*/[a-z][a-z0-9-]*$"
+                }
+              },
+              "required": [
+                "host",
+                "port",
+                "user",
+                "password_ref"
+              ]
             }
           },
           "required": [
@@ -359,6 +399,9 @@
             },
             "quota_failure": {
               "const": "temporary"
+            },
+            "local_delivery": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -410,6 +453,96 @@
             "schema",
             "bootstrap"
           ]
+        },
+        "filtering": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "engine": {
+              "const": "rspamd"
+            },
+            "rspamd_image": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9._:/-]+@sha256:[a-f0-9]{64}$"
+            },
+            "redis_image": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9._:/-]+@sha256:[a-f0-9]{64}$"
+            },
+            "dns_servers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "format": "ipv4"
+              }
+            },
+            "reject_score": {
+              "type": "integer",
+              "minimum": 6,
+              "maximum": 50,
+              "default": 15
+            },
+            "header_score": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 49,
+              "default": 6
+            }
+          },
+          "required": [
+            "engine",
+            "rspamd_image",
+            "redis_image",
+            "dns_servers"
+          ]
+        },
+        "security": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "auth_attempts": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 100,
+              "default": 8
+            },
+            "auth_window_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "default": 60
+            }
+          },
+          "required": []
+        },
+        "domain_states": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "deleted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "domain",
+              "enabled",
+              "deleted"
+            ]
+          }
+        },
+        "mailbox_backup": {
+          "const": "doveadm-dsync"
         }
       },
       "required": [
@@ -459,6 +592,23 @@
           "default": 5
         }
       }
+    },
+    "professional_activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "file",
+        "sha256"
+      ]
     }
   },
   "required": [
