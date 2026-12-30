@@ -1,4 +1,5 @@
 "use strict";
+process.umask(0o077);
 // Explicit local qualification acquisition; no publication or registry fallback.
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto"), { execFileSync } = require("node:child_process");
 const receipt = require("./infra-source-lock.json"), archive = path.resolve(process.argv[2]);
