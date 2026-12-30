@@ -4,12 +4,29 @@ const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypt
 let M,cfg,root,activation,professional;
 function read(file){const s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.uid!==process.getuid()||(s.mode&0o077))throw Error("MAIL_STORAGE_UNSAFE");return JSON.parse(fs.readFileSync(file));}
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
-function prepared(){const p=read(root+"/durable/operator-state/prepared.json");const owner=read(root+"/owner.json");if(p.transport_digest!==crypto.createHash("sha256").update(JSON.stringify(canonical(cfg.service))).digest("hex")||p.root!==root||p.project!==cfg.service.deployment.project||owner.id!==cfg.service.deployment.id||owner.uid!==process.getuid()||owner.gid!==process.getgid())throw Error("MAIL_RESOURCE_IDENTITY_MISMATCH");return p;}
+function prepared(resourceOnly=false){const p=read(root+"/durable/operator-state/prepared.json");const owner=read(root+"/owner.json");if(!resourceOnly&&p.transport_digest!==crypto.createHash("sha256").update(JSON.stringify(canonical(cfg.service))).digest("hex")||p.root!==root||p.project!==cfg.service.deployment.project||owner.id!==cfg.service.deployment.id||owner.uid!==process.getuid()||owner.gid!==process.getgid())throw Error("MAIL_RESOURCE_IDENTITY_MISMATCH");return p;}
 try{
  M=require("../consumer.cjs").api();cfg=require("../config.cjs").validate(JSON.parse(fs.readFileSync(process.argv[3])));root=cfg.service.deployment.root;activation=require("../private-activation.cjs").read(cfg);professional=require("../professional-activation.cjs").read(cfg);
- const action=process.argv[2];prepared();let result;
+ const action=process.argv[2];prepared(action==="sender-catalog");let result;
  if(action==="runtime"){M.operateMailService(prepared(),"preflight",{authorized:true,professional,activation});const r=spawnSync("/usr/bin/docker",["--host","unix:///var/run/docker.sock","ps","-q","--filter","label=com.docker.compose.project="+cfg.service.deployment.project],{encoding:"utf8",env:{PATH:"/usr/bin:/bin",HOME:"/",DOCKER_CONFIG:"/etc/docker"}});if(r.status!==0)throw Error("MAIL_DEPENDENCY_UNAVAILABLE");result={running:r.stdout.trim().split("\n").filter(Boolean).length};}
- else if(action==="identity")result={bound:true,service:cfg.service};
+ else if(action==="identity")result={bound:true,service:cfg.service,runtime_revision:prepared().revision};
+ else if(action==="features"){
+  M.operateMailService(prepared(),"preflight",{authorized:true,professional,activation});
+  if(typeof M.getMailAdministrationContract!=="function")throw Error("MAIL_SCHEMA_MIGRATION_REQUIRED");
+  result={...M.getMailAdministrationContract(),sdk_receipt_sha256:crypto.createHash("sha256").update(fs.readFileSync(path.join(__dirname,"../infra-source-lock.json"))).digest("hex")};
+ }else if(action==="sender-catalog"){
+  const input=JSON.parse(fs.readFileSync(0)),database=root+"/durable/operator-state/admin/registry.sqlite3",s=fs.lstatSync(database);
+  if(!s.isFile()||s.isSymbolicLink()||s.uid!==process.getuid()||(s.mode&0o077)||s.nlink!==1||!/^[a-f0-9-]{36}$/.test(input.operation_id))throw Error("MAIL_STORAGE_UNSAFE");
+  const code="import json,sqlite3,sys;d=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True);d.execute('PRAGMA trusted_schema=OFF');r=d.execute('SELECT intent,state,phase FROM operations WHERE id=?',(sys.argv[2],)).fetchone();print(json.dumps(dict(intent=json.loads(r[0]),state=json.loads(r[1]),phase=r[2]) if r else None))";
+  const probe=spawnSync("/usr/bin/python3",["-I","-c",code,database,input.operation_id],{encoding:"utf8",timeout:10000});
+  if(probe.status!==0)throw Error("MAIL_RECOVERY_REQUIRED");const operation=JSON.parse(probe.stdout);
+  if(!operation||operation.intent.family!=="sender-domain"||operation.phase!=="validated"||JSON.stringify(canonical(operation.state.sender_domains))!==JSON.stringify(canonical(input.catalog))||operation.intent.selector!==input.domain||(operation.intent.options.key_file||null)!==(input.new_key_file||null))throw Error("MAIL_NOT_AUTHORIZED");
+  result=require("./sender-catalog.cjs").apply(M,require("../.cache/consumer/node_modules/@drumee/infra-layer/lib/filesystem-safety.js"),process.argv[3],input);
+ }else if(action==="sender-catalog-validate"){
+  M.operateMailService(prepared(),"preflight",{authorized:true,professional,activation});
+  const input=JSON.parse(fs.readFileSync(0)),next=require("./sender-catalog.cjs").plan(M,require("../.cache/consumer/node_modules/@drumee/infra-layer/lib/filesystem-safety.js"),cfg,input).next;
+  result={applicable:true,revision:next.revision};
+ }
  else if(action==="available"){M.operateMailService(prepared(),"preflight",{authorized:true,professional,activation});const r=spawnSync("/usr/bin/docker",["--host","unix:///var/run/docker.sock","ps","-q","--filter","label=com.docker.compose.project="+cfg.service.deployment.project],{encoding:"utf8",env:{PATH:"/usr/bin:/bin",HOME:"/",DOCKER_CONFIG:"/etc/docker"}});if(r.status!==0||r.stdout.trim().split("\n").filter(Boolean).length!==Object.keys(prepared().compose.services).length)throw Error("MAIL_DEPENDENCY_UNAVAILABLE");result={available:true};}
  else if(action==="snapshot")result=M.verifyMailCredentials(prepared(),read(cfg.verifiers_file),{authorized:true,professional,activation});
  else if(action==="inspect"){M.operateMailService(prepared(),"preflight",{authorized:true,professional,activation});result=M.validateRegistry(read(root+"/durable/registry/public/current.json"),cfg.service);}

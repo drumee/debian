@@ -543,6 +543,15 @@
         },
         "mailbox_backup": {
           "const": "doveadm-dsync"
+        },
+        "sender_domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
+          },
+          "maxItems": 8,
+          "uniqueItems": true
         }
       },
       "required": [

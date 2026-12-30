@@ -95,6 +95,15 @@ def verify(archive_root,expected):
       meta={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM meta')}
       if meta['applied_revision']!=meta['desired_revision'] or meta['applied_revision']!=registry['generation'] or meta['applied_revision']!=manifest['metadata']['generation'] or meta['owner']!=manifest['metadata']['owner'] or db.execute("SELECT count(*) FROM operations WHERE phase NOT IN ('applied','aborted')").fetchone()[0]:raise ValueError('MAIL_GENERATION_INCOHERENT')
       if manifest['entries']['durable/registry/private/current']['target']!='generation-'+str(registry['generation']):raise ValueError('MAIL_GENERATION_INCOHERENT')
+      version=db.execute('PRAGMA user_version').fetchone()[0]
+      if version not in (0,2):raise ValueError('MAIL_CHECKPOINT_SCHEMA_INCOMPATIBLE')
+      if version==2:
+       state=meta['applied_state']
+       if state!=meta['desired_state']:raise ValueError('MAIL_GENERATION_INCOHERENT')
+       for table,key in [('mailboxes','id'),('accounts','id'),('sender_domains','domain')]:
+        if {i:json.loads(v) for i,v in db.execute('SELECT '+key+',data FROM '+table)}!={x[key]:x for x in state[table]}:raise ValueError('MAIL_CHECKPOINT_AUTHORITY_MISMATCH')
+       accounts=[{k:a[k] for k in ('id','enabled','credential_generation','envelope_from','header_from')}|({'dsn_mailbox_id':a['dsn_mailbox']} if a.get('dsn_native') else {})|({'submission_limits':a['submission_limits']} if 'submission_limits' in a else {}) for a in state['accounts'] if not a['deleted']]
+       if accounts!=registry['accounts'] or sorted(d['domain'] for d in state['sender_domains'] if not d['deleted'])!=registry.get('sender_domains',[]):raise ValueError('MAIL_CHECKPOINT_AUTHORITY_MISMATCH')
      finally:db.close()
    except (sqlite3.Error,KeyError,TypeError):raise ValueError('MAIL_CHECKPOINT_SCHEMA_INCOMPATIBLE')
  return manifest

@@ -110,6 +110,7 @@ class Authority:
   reader=sqlite3.connect('file:'+str(self.file)+'?mode=ro',uri=True)
   try:
    reader.execute('PRAGMA trusted_schema=OFF')
+   if reader.execute('PRAGMA user_version').fetchone()[0] not in (0,2):refuse('MAIL_SCHEMA_UNSUPPORTED')
    try:row=reader.execute("SELECT value FROM meta WHERE key='owner'").fetchone()
    except sqlite3.OperationalError:
     if self.initialized:refuse('MAIL_INTEGRITY_FAILURE')
@@ -148,12 +149,25 @@ class Authority:
  def begin(self):self.db.execute('BEGIN IMMEDIATE')
  def commit(self):self.db.execute('COMMIT');syncdir(self.dir)
  def store(self,state):
+  if self.db.execute('PRAGMA user_version').fetchone()[0]==2:
+   if 'sender_domains' not in state:refuse('MAIL_INTEGRITY_FAILURE')
+   for d in state['sender_domains']:self.db.execute('INSERT INTO sender_domains VALUES(?,?) ON CONFLICT(domain) DO UPDATE SET data=excluded.data',(d['domain'],encode(d)))
+  elif state.get('sender_domains'):refuse('MAIL_SCHEMA_MIGRATION_REQUIRED')
   for b in state['mailboxes']:self.db.execute('INSERT INTO mailboxes VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',(b['id'],encode(b)))
   self.db.execute("UPDATE addresses SET active=0")
   for b in state['mailboxes']:self.address(b['address'],b['id'],'primary',not b['deleted'])
   for a in state['aliases']:self.address(a['address'],a['mailbox_id'],'alias',not a['deleted'])
   for a in state['accounts']:self.db.execute('INSERT INTO accounts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',(a['id'],encode(a)))
   self.put('desired_state',state)
+ def check_consistency(self):
+  state=self.get('desired_state')
+  if state is None:return
+  version=self.db.execute('PRAGMA user_version').fetchone()[0]
+  if version not in (0,2) or version==2 and self.get('admin_schema_version')!=2 or version==0 and self.get('admin_schema_version') is not None:refuse('MAIL_INTEGRITY_FAILURE')
+  for table,key in [('mailboxes','id'),('accounts','id')]+([('sender_domains','domain')] if self.db.execute('PRAGMA user_version').fetchone()[0]==2 else []):
+   observed={i:json.loads(v) for i,v in self.db.execute('SELECT '+key+',data FROM '+table)}
+   expected={x[key]:x for x in state.get(table,[])}
+   if observed!=expected:refuse('MAIL_INTEGRITY_FAILURE')
  def address(self,address,box,kind,active):
   r=self.db.execute('SELECT mailbox_id,kind FROM addresses WHERE address=?',(address,)).fetchone()
   if r and r[0]!=box and not (r[1]=='alias' and kind=='alias'):refuse('MAIL_ADDRESS_CONFLICT')
