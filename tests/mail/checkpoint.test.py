@@ -4,10 +4,11 @@ worker_path=pathlib.Path(__file__).resolve().parents[2]/'profiles/mail/admin/che
 spec=importlib.util.spec_from_file_location('checkpoint_worker',worker_path);worker=importlib.util.module_from_spec(spec);spec.loader.exec_module(worker)
 class Checkpoint(unittest.TestCase):
  def setUp(self):
+  self.previous_umask=os.umask(0o077)
   self.tmp=tempfile.TemporaryDirectory();self.base=pathlib.Path(self.tmp.name);self.source=self.base/'source';self.source.mkdir(mode=0o700);self.archive=self.base/'archive';self.archive.mkdir(mode=0o700);self.target=self.base/'target';self.target.mkdir(mode=0o700)
   (self.source/'generation-1').mkdir(mode=0o700);(self.source/'generation-1'/'record').write_bytes(b'synthetic-state');(self.source/'generation-1'/'record').chmod(0o600);(self.source/'current').symlink_to('generation-1')
   self.metadata=dict(uid=os.getuid(),gid=os.getgid(),generation=1);self.result=worker.capture(self.source,self.archive,self.metadata)
- def tearDown(self):self.tmp.cleanup()
+ def tearDown(self):self.tmp.cleanup();os.umask(self.previous_umask)
  def test_round_trip_exact_metadata_and_source_preserved(self):
   before=worker.inventory(self.source);worker.extract(self.archive,self.result['manifest_sha256'],self.target);self.assertEqual(worker.inventory(self.target),before);self.assertEqual(worker.inventory(self.source),before)
  def test_corruption_before_writes(self):
