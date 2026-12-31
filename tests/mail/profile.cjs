@@ -14,7 +14,7 @@ test("MAIL-08 source receipt and embedded schema describe the acquired native co
 test("mail profile uses the closed locked package inventory and detects corruption, extras and links", () => {
   assert.equal(typeof api().prepareMailService, "function");
   const extra = installed + "/unexpected-member";
-  try { fs.writeFileSync(extra, "extra"); assert.throws(() => verify(installed, lock), /MAIL_INSTALLED_MEMBER_MISMATCH/); }
+  try { fs.writeFileSync(extra, "extra", {mode:0o600}); assert.throws(() => verify(installed, lock), /MAIL_INSTALLED_MEMBER_MISMATCH/); }
   finally { fs.unlinkSync(extra); }
   const file = installed + "/capabilities/mail-service/index.js", original = fs.readFileSync(file);
   try { fs.appendFileSync(file, "\n// mutation"); assert.throws(() => api(), /MAIL_INSTALLED_MEMBER_MISMATCH/); }
