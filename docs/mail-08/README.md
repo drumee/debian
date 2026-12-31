@@ -5,9 +5,9 @@ The contract/architecture and eventual integrated qualification are maintained i
 the owning [Infra Layer source branch](https://github.com/drumee/infra-layer/tree/feat/mail-08-multidomain/docs/mail-08).
 No production change or package publication is authorized.
 
-The complete unpublished SDK `0.1.0-alpha.8-mail08.1` was packed from committed
-source `70a985f0571c26c548cbbe7ad722ace79a5f01bd`. Its archive SHA-256 is
-`b9080294da5f0b9ee7afdbfe2cb829aac02d6c2e7871a0afb37f845a30d94158`.
+The complete unpublished SDK `0.1.0-alpha.8-mail08.2` was packed from committed
+source `f77b1791c97727a3c8dcaa805107df60d3d98b65`. Its archive SHA-256 is
+`220057a2a7df22af217670ac95ae6c5038b0175ee3ba430dc573dce29940f8e1`.
 The generated `infra-source-lock.json` retains the exact 58-member inventory,
 records all eight changed members and the original source receipt fingerprint.
 The original receipt is retained in `profiles/mail/source-history/`.
@@ -24,7 +24,19 @@ same SQLite request; application lifecycle never calls provider maintenance.
 The shared administrative lock, revisions, request IDs, private verifier handling,
 barrier/apply/release protocol and native identity guards remain enabled.
 
-Qualification is in progress. Do not interpret source/packet availability or
-individual passing tests as production readiness. Final reception needs integrated
-SMTP/DKIM/IMAPS, Ghost over the received private transport, encrypted backup,
-off-server copy, actual restoration, historical readers, faults and rollback.
+Integrated verdict: `MAIL_08_MULTIDOMAIN_SMTP_CANDIDATE_QUALIFIED`.
+The report and exact delivery receipt in the owning Infra Layer branch distinguish
+453 earlier / 454 final SDK tests, 341 producer controls, six acquisition tests,
+twelve policy tests and actual SMTP/DKIM/IMAPS/Ghost, faults/concurrency, encrypted
+backup/off-server-copy/restoration, historical readers and functional rollback.
+The real Ghost test uses 6.85.1 with the MySQL 8.0.44 Debian laboratory variant
+because the retained VM CPU cannot run the intended Oracle Linux 8.4 image.
+This does not authorize or recommend replacing production MySQL.
+
+Tested runtime source is `022e4903f56bf96ce6bd7cc06025f474b0526710`;
+this follow-up changes documentation only. Program installation is isolated only,
+with no npm publication, production modification or PR merge. The complete closed
+SDK receipt, host/storage guards, private source-locked recovery and single authority
+remain enforced. Receive the exact capsule and a concrete production plan before
+any rollout. Public SPF/DMARC/inbox evidence and actual target image reception remain
+production gates. No full VM/VPS reboot is claimed.
