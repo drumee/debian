@@ -25,7 +25,13 @@ function apply(M,F,configFile,input){
  const intent={operation_id:id,catalog:input.catalog,previous_catalog:input.previous_catalog,new_key_file:source||null,new_key_sha256:source?hash(F.read(source,true)):null};
  let j=fs.existsSync(file)?read(file):null;
  if(j&&j.intent_sha256!==hash(intent))throw Error("MAIL_REQUEST_CONFLICT");
- if(j?.phase==="complete")return j.result;
+ const barrier=state+"/professional-maintenance-pending";
+ function releaseBarrier(){
+  if(!fs.existsSync(barrier))return;
+  if(read(barrier).id!==id)throw Error("MAIL_RECOVERY_REQUIRED");
+  fs.unlinkSync(barrier);const fd=fs.openSync(state,"r");try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+ }
+ if(j?.phase==="complete"){releaseBarrier();return j.result;}
  const load=()=>read(root+"/candidates/"+F.read(state+"/runtime-revision").toString().trim()+"/prepared.json");
  let current=load();
  const context=p=>({authorized:true,acceptance:cfg.acceptance,activation:require("../private-activation.cjs").read(cfg),professional:p.professional_activation||require("../professional-activation.cjs").read(cfg),maintenance_id:id});
@@ -38,7 +44,6 @@ function apply(M,F,configFile,input){
   j={id,intent_sha256:hash(intent),phase:"prepared",previous:current,previous_config:cfg,next_revision:next.revision,next_config:{...cfg,service:next.spec,secret_sources:next.secret_sources}};
   F.atomic(file,JSON.stringify(j));api.phase("catalog-prepared");
  }
- const barrier=state+"/professional-maintenance-pending";
  if(fs.existsSync(barrier)&&read(barrier).id!==id)throw Error("MAIL_RECOVERY_REQUIRED");
  F.atomic(barrier,JSON.stringify({id}));
  if(j.phase==="prepared"){
@@ -77,5 +82,5 @@ function apply(M,F,configFile,input){
  }
  if(!ready)throw Error("MAIL_SERVICE_NOT_READY");
  j.phase="complete";j.result={revision:current.revision,cold_maintenance:true,queue_retained:true,images_rebuilt:false};F.atomic(file,JSON.stringify(j));
- if(fs.existsSync(barrier))fs.unlinkSync(barrier);api.phase("catalog-complete");return j.result;
+ api.phase("catalog-receipt-committed");releaseBarrier();api.phase("catalog-complete");return j.result;
 }

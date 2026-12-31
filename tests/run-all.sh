@@ -80,6 +80,7 @@ hdr "13. Mail administration public state and secret input"
 run "administrative semantics and stable identities" "python3 tests/mail/admin/model.test.py"
 run "sender-only identities, exact grants and independent quotas" "python3 tests/mail/admin/multidomain.test.py"
 run "explicit schema migration, crash recovery and rollback fences" "python3 tests/mail/admin/migrations.test.py"
+run "sender catalog interrupted phases, replay and barrier ownership" "node tests/mail/sender-catalog.test.cjs"
 run "bounded exact password descriptors" "python3 tests/mail/admin/password.test.py"
 run "SQLite journal, descriptor locks and target preservation" "python3 tests/mail/admin/storage.test.py"
 
