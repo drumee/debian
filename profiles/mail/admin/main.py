@@ -5,8 +5,11 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from model import Refusal,refuse,initial,projection,mutate,find,address
 from storage import Authority,atomic,encode,private_read,safe_directory,service_lock,syncdir,check_runtime
 from password import read_fd,read_tty
+from migrations import version as schema_version,transition as schema_transition,catalog as sender_catalog
 EXITS={'MAIL_USAGE':2,'MAIL_DOMAIN_DISABLED':4,'MAIL_VALIDATION':2,'MAIL_PASSWORD_INVALID':2,'MAIL_SECRET_INPUT_UNSAFE':2,'MAIL_NOT_FOUND':3,'MAIL_ADDRESS_CONFLICT':4,'MAIL_REVISION_CONFLICT':4,'MAIL_REQUEST_CONFLICT':4,'MAIL_DOMAIN_IN_USE':4,'MAIL_PURGE_REFERENCED':4,'MAIL_NOT_AUTHORIZED':5,'MAIL_RESOURCE_IDENTITY_MISMATCH':5,'MAIL_LOCK_BUSY':6,'MAIL_DEPENDENCY_UNAVAILABLE':6,'MAIL_APPLY_INCOMPLETE':7,'MAIL_RECOVERY_REQUIRED':7,'MAIL_STORAGE_UNSAFE':8,'MAIL_INTEGRITY_FAILURE':8,'SMTP_RECOVERY_UNQUALIFIED':8,'MAIL_CANCELLED':130}
 CURRENT=None
+EXITS.update(MAIL_SCHEMA_UNSUPPORTED=8,MAIL_SCHEMA_MIGRATION_REQUIRED=4,MAIL_SCHEMA_TRANSITION_INVALID=4,MAIL_SCHEMA_FEATURES_IN_USE=4,MAIL_DOMAIN_ROLE_CONFLICT=4)
+EXITS.update(MAIL_DOMAIN_LIMIT=4,MAIL_SENDER_CATALOG_INVALID=2,MAIL_DKIM_KEY_INVALID=2,MAIL_DOMAIN_KEY_CONFLICT=4)
 HELP='''drumee-ctl --profile mail mail mailbox|alias|account OPERATION [ID|ADDRESS] --config FILE [--json]
 Mailbox: list show create update rename enable disable delete quota password purge
 Alias: list create update delete (no credentials)
@@ -15,18 +18,26 @@ Mutations: --execute --if-revision N --request-id UUID
 Passwords: masked TTY twice, or --password-fd N (N>=3); never a password argument.
 Recovery: mail reconcile --config FILE --execute --json (same committed operation).
 Status: mail status --config FILE --json
+Schema: mail schema status|up|down --config FILE (up/down require explicit revision and request ID).
+Sender domains: mail sender-domain list|show|create|enable|disable|delete [DOMAIN]
+  create: --dkim-selector NAME --key-ref secret:mail-dkim/NAME --key-file FILE
+Application: mail account create ID --sender-only --envelope-from EXACT --header-from EXACT
+  --per-minute N --per-day N --max-recipients N --password-fd FD
+Quota update: mail account update ID --per-minute N --per-day N --max-recipients N
+  or --clear-limits. No new receiving mailbox is created.
 See docs/mail-03/cli.md for exact per-verb options and stable result/error codes.'''
 class Parser(argparse.ArgumentParser):
  def error(self,message):refuse('MAIL_USAGE')
 
 def parse(argv):
  if '--help' in argv or not argv:print(HELP);raise SystemExit(0)
- p=Parser(add_help=False);p.add_argument('family',choices=['mailbox','alias','account','reconcile','status']);p.add_argument('verb',nargs='?');p.add_argument('selector',nargs='?')
+ p=Parser(add_help=False);p.add_argument('family',choices=['mailbox','alias','account','sender-domain','schema','reconcile','status']);p.add_argument('verb',nargs='?');p.add_argument('selector',nargs='?')
  p.add_argument('--config',required=True);p.add_argument('--json',action='store_true');p.add_argument('--execute',action='store_true');p.add_argument('--include-deleted',action='store_true')
- for name in ['request-id','if-revision','quota-bytes','bytes','password-fd','limit','cursor','to','old-address','scope','receive','imap','submission','mailbox','dsn-mailbox','confirm-mailbox','backup-id']:p.add_argument('--'+name)
+ for name in ['request-id','if-revision','quota-bytes','bytes','password-fd','limit','cursor','to','old-address','scope','receive','imap','submission','mailbox','dsn-mailbox','confirm-mailbox','backup-id','dkim-selector','key-ref','key-file','per-minute','per-day','max-recipients']:p.add_argument('--'+name)
+ for name in ['sender-only','clear-limits']:p.add_argument('--'+name,action='store_true',default=None)
  for name in ['envelope-from','header-from']:p.add_argument('--'+name,action='append')
  a=p.parse_args(argv);vals=vars(a)
- for key in ['if_revision','quota_bytes','bytes','password_fd','limit']:
+ for key in ['if_revision','quota_bytes','bytes','password_fd','limit','per_minute','per_day','max_recipients']:
   if vals[key] is not None:
    if not re.fullmatch(r'0|[1-9][0-9]{0,15}',vals[key]):refuse('MAIL_USAGE')
    vals[key]=int(vals[key])
@@ -37,14 +48,17 @@ def parse(argv):
  allowed={
   'mailbox':{'list':set(),'show':set(),'create':{'quota_bytes','password_fd'},'update':{'receive','imap','submission'},'rename':{'to','old_address'},'enable':{'scope'},'disable':{'scope'},'delete':set(),'quota':{'bytes'},'password':{'password_fd'},'purge':{'confirm_mailbox','backup_id'}},
   'alias':{'list':{'mailbox'},'create':{'mailbox'},'update':{'mailbox','receive'},'delete':set()},
-  'account':{'list':set(),'show':set(),'create':{'envelope_from','header_from','dsn_mailbox','password_fd'},'update':{'envelope_from','header_from','dsn_mailbox'},'enable':set(),'disable':set(),'delete':set(),'password':{'password_fd'}}}
- opts={k:v for k,v in vals.items() if k in {'quota_bytes','bytes','password_fd','to','old_address','scope','receive','imap','submission','mailbox','dsn_mailbox','confirm_mailbox','backup_id','envelope_from','header_from'} and v is not None}
+  'account':{'list':set(),'show':set(),'create':{'envelope_from','header_from','dsn_mailbox','password_fd','sender_only','per_minute','per_day','max_recipients'},'update':{'envelope_from','header_from','dsn_mailbox','per_minute','per_day','max_recipients','clear_limits'},'enable':set(),'disable':set(),'delete':set(),'password':{'password_fd'}},
+  'sender-domain':{'list':set(),'show':set(),'create':{'dkim_selector','key_ref','key_file'},'enable':set(),'disable':set(),'delete':set()}}
+ opts={k:v for k,v in vals.items() if k in {'quota_bytes','bytes','password_fd','to','old_address','scope','receive','imap','submission','mailbox','dsn_mailbox','confirm_mailbox','backup_id','envelope_from','header_from','sender_only','per_minute','per_day','max_recipients','clear_limits','dkim_selector','key_ref','key_file'} and v is not None}
  if a.family in ('reconcile','status'):
   if a.verb or a.selector or opts:refuse('MAIL_USAGE')
+ elif a.family=='schema':
+  if a.verb not in ('status','up','down') or a.selector or opts or a.include_deleted or a.cursor or a.limit is not None:refuse('MAIL_USAGE')
  else:
   if a.verb not in allowed[a.family] or set(opts)-allowed[a.family][a.verb]:refuse('MAIL_USAGE')
   if (a.verb=='list')!=(a.selector is None):refuse('MAIL_USAGE')
-  required={'rename':{'to'},'quota':{'bytes'},'enable':{'scope'},'disable':{'scope'},'purge':{'confirm_mailbox','backup_id'}} if a.family=='mailbox' else {'create':{'mailbox'}} if a.family=='alias' else {'create':{'envelope_from','header_from','dsn_mailbox'}}
+  required={'rename':{'to'},'quota':{'bytes'},'enable':{'scope'},'disable':{'scope'},'purge':{'confirm_mailbox','backup_id'}} if a.family=='mailbox' else {'create':{'mailbox'}} if a.family=='alias' else {'create':{'dkim_selector','key_ref','key_file'}} if a.family=='sender-domain' else {'create':{'envelope_from','header_from'}|({'per_minute','per_day','max_recipients'} if a.sender_only else {'dsn_mailbox'})}
   if not required.get(a.verb,set())<=set(opts):refuse('MAIL_USAGE')
   if a.verb=='update' and not opts:refuse('MAIL_USAGE')
   if a.family=='mailbox' and a.verb in ('enable','disable') and a.scope not in ('receive','imap','submission','all'):refuse('MAIL_USAGE')
@@ -107,7 +121,10 @@ def finish(db,row,cfg,fd):
   if not pathlib.Path(row['secrets']).exists():
    if (directory/'prepare-started').exists():refuse('MAIL_INTEGRITY_FAILURE')
    return abort_precommit(db,row)
-  private_read(row['secrets']);atomic(directory/'prepare-started',b'true')
+  private_read(row['secrets'])
+  if intent['family']=='sender-domain':
+   bridge('sender-catalog',cfg,dict(operation_id=row['id'],catalog=json.loads(row['state'])['sender_domains'],previous_catalog=db.get('applied_state')['sender_domains'],domain=intent['selector'],new_key_file=intent['options'].get('key_file')),fd)
+  atomic(directory/'prepare-started',b'true')
   bridge('prepare',cfg,input,fd);db.db.execute("UPDATE operations SET phase='staged' WHERE id=?",(row['id'],));phase='staged'
  if phase=='staged':
   if purge:bridge('purge-check',cfg,native,fd)
@@ -122,6 +139,7 @@ def finish(db,row,cfg,fd):
   state=json.loads(row['state']);family=intent['family'];obj=None
   if family in ('mailbox','account'):obj=find(state,family,intent['options']['to'] if intent['verb']=='rename' else intent['selector'],True) if intent['verb']!='create' else next(x for x in state['mailboxes' if family=='mailbox' else 'accounts'] if x.get('address',x['id'])==intent['selector'])
   elif family=='alias':obj=next(x for x in state['aliases'] if x['address']==intent['selector'])
+  elif family=='sender-domain':obj=find(state,family,intent['selector'],True)
   data=sanitize(obj)
   if family=='alias' and intent['verb']=='update' and 'mailbox' in intent['options']:
    old=next(x for x in db.get('applied_state')['aliases'] if x['address']==intent['selector']);data.update(old_mailbox_id=old['mailbox_id'],new_mailbox_id=obj['mailbox_id'])
@@ -135,7 +153,7 @@ def finish(db,row,cfg,fd):
 
 def execute(a,opts):
  global CURRENT
- if not a.execute and (a.family=='reconcile' or a.family in ('mailbox','alias','account') and a.verb not in ('list','show')):refuse('MAIL_NOT_AUTHORIZED')
+ if not a.execute and (a.family=='reconcile' or a.family in ('mailbox','alias','account','sender-domain') and a.verb not in ('list','show') or a.family=='schema' and a.verb!='status'):refuse('MAIL_NOT_AUTHORIZED')
  cfgfile=os.path.abspath(a.config)
  try:
   cfg=json.loads(private_read(cfgfile));service=cfg['service'];deployment=service['deployment'];assert isinstance(deployment,dict)
@@ -144,6 +162,24 @@ def execute(a,opts):
  if owner!={'contract':'drumee.mail-owner/1','id':service['deployment']['id'],'project':service['deployment']['project'],'uid':os.getuid(),'gid':os.getgid()}:refuse('MAIL_NOT_AUTHORIZED')
  # Share this descriptor lock with every lifecycle entry point; inherited by bridge children.
  with service_lock(root,timeout=15) as fd:
+  # Only an explicitly executed reconciliation or replay of the exact pending
+  # domain request may bridge a config/native commit gap. Observers never repair.
+  database=root/'durable/operator-state/admin/registry.sqlite3'
+  if a.execute and database.exists() and (a.family=='reconcile' or a.family=='sender-domain' and a.request_id):
+   private_read(database)
+   reader=sqlite3.connect(database.as_uri()+'?mode=ro',uri=True)
+   try:
+    reader.execute('PRAGMA trusted_schema=OFF')
+    bound=reader.execute("SELECT value FROM meta WHERE key='owner'").fetchone()
+    if not bound or json.loads(bound[0])!=owner:refuse('MAIL_NOT_AUTHORIZED')
+    pending_row=reader.execute("SELECT id,intent,state FROM operations WHERE phase='validated' ORDER BY target LIMIT 1").fetchone()
+    previous=reader.execute("SELECT value FROM meta WHERE key='applied_state'").fetchone()
+   finally:reader.close()
+   if pending_row:
+    id,intent,nextstate=pending_row;intent=json.loads(intent)
+    if intent['family']=='sender-domain' and (a.family=='reconcile' or a.request_id==id):
+     if a.family!='reconcile' and (a.verb!=intent['verb'] or a.selector.lower()!=intent['selector'] or {k:v for k,v in opts.items() if k!='password_fd'}!=intent['options'] or a.if_revision!=intent['if_revision']):refuse('MAIL_REQUEST_CONFLICT')
+     bridge('sender-catalog',cfgfile,dict(operation_id=id,catalog=json.loads(nextstate)['sender_domains'],previous_catalog=json.loads(previous[0])['sender_domains'],domain=intent['selector'],new_key_file=intent['options'].get('key_file')),fd)
   service=bridge('identity',cfgfile,lock_fd=fd)['service']
   db=Authority(root/'durable/operator-state/admin',owner);CURRENT=(db,root)
   if db.get('desired_revision') is None:
@@ -152,11 +188,22 @@ def execute(a,opts):
    db.begin();db.store(state);db.put('applied_state',state);db.put('desired_revision',registry['generation']);db.put('applied_revision',registry['generation']);db.put('secret_file',str(secretdir/'bootstrap.json'));db.commit()
   if not db.initialized:db.mark_initialized()
   state=db.get('applied_state');revision=db.get('applied_revision')
+  db.check_consistency()
   actual=json.loads(private_read(root/'durable/registry/public/current.json'));pending=db.pending()
-  expected=projection(state,revision);observed={k:actual[k] for k in ('contract','generation','mailboxes','aliases','accounts')}
+  expected=projection(state,revision);expected.pop('sender_domains',None);observed={k:actual[k] for k in ('contract','generation','mailboxes','aliases','accounts')}
   for box in observed['mailboxes']:box.setdefault('credential_generation',actual['generation'])
   if not pending and observed!=expected:refuse('MAIL_INTEGRITY_FAILURE')
-  if a.family=='status':return envelope(db,data={'pending_operation':db.pending(),'native_generation':actual['generation'],'transport_running':bridge('runtime',cfgfile,lock_fd=fd)['running'],'admission':'closed' if (root/'durable/registry/public/admission-closed').exists() else 'open'})
+  if schema_version(db.db)==2 and not pending:
+   catalog=sorted([d for d in state['sender_domains'] if not d['deleted']],key=lambda d:d['domain'])
+   if catalog!=sender_catalog(service) or actual.get('sender_domains',[])!=sorted(d['domain'] for d in catalog):refuse('MAIL_INTEGRITY_FAILURE')
+  if a.family=='status':return envelope(db,data={'pending_operation':db.pending(),'schema_version':schema_version(db.db),'native_generation':actual['generation'],'transport_running':bridge('runtime',cfgfile,lock_fd=fd)['running'],'admission':'closed' if (root/'durable/registry/public/admission-closed').exists() else 'open'})
+  if a.family=='schema':
+   if a.verb=='status':return envelope(db,data={'schema_version':schema_version(db.db)})
+   if a.if_revision is None or a.request_id is None:refuse('MAIL_USAGE')
+   features=bridge('features',cfgfile,lock_fd=fd)
+   result=schema_transition(db,a.verb,a.request_id,a.if_revision,service,features['sdk_receipt_sha256'],authorized=True,secret_sources=cfg['secret_sources'])
+   return envelope(db,operation_id=a.request_id,changed=result['changed'],data=result)
+  if (a.family=='sender-domain' or a.sender_only or any(k in opts for k in ('per_minute','per_day','max_recipients','clear_limits'))) and schema_version(db.db)!=2:refuse('MAIL_SCHEMA_MIGRATION_REQUIRED')
   if a.family=='reconcile':
    if not a.execute:refuse('MAIL_NOT_AUTHORIZED')
    id=db.pending();return finish(db,db.operation(id),cfgfile,fd) if id else envelope(db,changed=False,data={'pending_operation':None})
@@ -169,7 +216,7 @@ def execute(a,opts):
       usage=bridge('usage',cfgfile,{'id':obj['id']},fd);obj.update({k:usage[k] for k in ('used_bytes','messages','observed_at','advisory')});obj['over_quota']=usage['used_bytes']>obj['quota_bytes'];obj['observed_projection_quota_bytes']=usage['quota_bytes']
      except Refusal:obj.update(used_bytes=None,messages=None,over_quota=None,observation_available=False)
     return envelope(db,data=obj)
-   items=state[{'mailbox':'mailboxes','alias':'aliases','account':'accounts'}[a.family]];items=[x for x in items if a.include_deleted or not x.get('deleted')];key='address' if a.family=='alias' else 'id';items=sorted(items,key=lambda x:x[key]);last=''
+   items=state[{'mailbox':'mailboxes','alias':'aliases','account':'accounts','sender-domain':'sender_domains'}[a.family]];items=[x for x in items if a.include_deleted or not x.get('deleted')];key='address' if a.family=='alias' else 'domain' if a.family=='sender-domain' else 'id';items=sorted(items,key=lambda x:x[key]);last=''
    if a.mailbox:items=[x for x in items if x['mailbox_id']==find(state,'mailbox',a.mailbox.lower(),a.include_deleted)['id']]
    if a.cursor:
     try:r,last=a.cursor.split(':',1);assert int(r)==revision
@@ -194,10 +241,14 @@ def execute(a,opts):
   for k in ('mailbox','dsn_mailbox'):
    if k in public_opts:public_opts[k]=public_opts[k].lower()
   for k in ('envelope_from','header_from'):
-   if k in public_opts:public_opts[k]=sorted(set(address(x,service['domains']) for x in public_opts[k]))
+   if k in public_opts:
+    sender=a.sender_only or a.family=='account' and a.verb!='create' and find(state,'account',selector,True).get('sender_only')
+    permitted=[d['domain'] for d in state.get('sender_domains',[]) if d['enabled'] and not d['deleted']] if sender else service['domains']
+    public_opts[k]=sorted(set(address(x,permitted) for x in public_opts[k]))
   if a.family=='mailbox' and a.verb=='create':public_opts.setdefault('quota_bytes',service['delivery']['default_quota_bytes'])
   if a.family=='mailbox' and a.verb=='rename':public_opts.setdefault('old_address','alias')
   intent=dict(family=a.family,verb=a.verb,selector=selector,options=public_opts,if_revision=a.if_revision);encoded=encode(intent);prior=db.operation(a.request_id)
+  if db.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").fetchone() and db.db.execute('SELECT id FROM schema_migrations WHERE id=?',(a.request_id,)).fetchone():refuse('MAIL_REQUEST_CONFLICT')
   if prior:
    if prior['intent']!=encoded:refuse('MAIL_REQUEST_CONFLICT')
    return finish(db,prior,cfgfile,fd)
@@ -211,7 +262,7 @@ def execute(a,opts):
    bridge('purge-precheck',cfgfile,{'mailbox_id':selector,'backup_id':a.backup_id,'operation_id':a.request_id,'previous':revision},fd)
    nextstate=copy.deepcopy(state);obj=find(nextstate,'mailbox',selector,True);obj.update(purged=True,purge_backup_id=a.backup_id,retained_identity=True,purged_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
   else:
-   active_domains=[d for d in service['domains'] if not service.get('domain_states') or any(x['domain']==d and x['enabled'] and not x['deleted'] for x in service['domain_states'])]
+   active_domains=[d for d in service['domains']+service.get('sender_domains',[]) if not service.get('domain_states') or any(x['domain']==d and x['enabled'] and not x['deleted'] for x in service['domain_states'])]
    if a.family=='mailbox' and a.verb in ('create','rename','enable'):
     target=public_opts.get('to',selector) if a.verb!='enable' else find(state,'mailbox',selector,True)['address']
     if target.split('@')[-1] not in active_domains:refuse('MAIL_DOMAIN_DISABLED')
@@ -222,6 +273,7 @@ def execute(a,opts):
     existing={} if a.verb=='create' else find(state,'account',selector,True)
     if any(v.split('@')[-1] not in active_domains for k in ('envelope_from','header_from') for v in public_opts.get(k,existing.get(k,[]))):refuse('MAIL_DOMAIN_DISABLED')
    nextstate,obj=mutate(state,a.family,a.verb,selector,public_opts,service['domains'],service['delivery']['default_quota_bytes'],service['listeners']['smtp25']['enabled'])
+   if a.family=='sender-domain' and nextstate!=state:bridge('sender-catalog-validate',cfgfile,dict(catalog=nextstate['sender_domains'],domain=selector,new_key_file=public_opts.get('key_file')),fd)
   if nextstate==state:
    data=sanitize(obj)
    if a.family=='alias' and a.verb=='update' and 'mailbox' in public_opts:data.update(old_mailbox_id=obj['mailbox_id'],new_mailbox_id=obj['mailbox_id'])

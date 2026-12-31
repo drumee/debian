@@ -2,10 +2,19 @@
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { spawnSync } = require("node:child_process");
 const profile = path.resolve(__dirname, "../../profiles/mail"), { api, verify } = require(profile + "/consumer.cjs"), lock = require(profile + "/infra-source-lock.json");
 const installed = profile + "/.cache/consumer/node_modules/@drumee/infra-layer";
+test("MAIL-08 source receipt and embedded schema describe the acquired native contract",()=>{
+  assert.equal(require(installed+'/package.json').version,lock.delivery.sdk_version);
+  assert.equal(Object.keys(lock.files).length,58);
+  assert.deepEqual(require('../../config/drumee.mail.schema.json').properties.service,require(installed+'/capabilities/mail-service/schema.json'));
+  assert.equal(api().getMailAdministrationContract().contract,'drumee.mail-administration/2');
+  const cfg=structuredClone(require('../../config/drumee.mail.example.json'));cfg.service.sender_domains=['sender.test'];cfg.service.dkim.push({domain:'sender.test',selector:'mail08',key_ref:'secret:mail-dkim/application'});
+  if(cfg.service.domain_states)cfg.service.domain_states.push({domain:'sender.test',enabled:true,deleted:false});
+  assert.deepEqual(require(profile+'/config.cjs').validate(cfg).service.sender_domains,['sender.test']);
+});
 test("mail profile uses the closed locked package inventory and detects corruption, extras and links", () => {
   assert.equal(typeof api().prepareMailService, "function");
   const extra = installed + "/unexpected-member";
-  try { fs.writeFileSync(extra, "extra"); assert.throws(() => verify(installed, lock), /MAIL_INSTALLED_MEMBER_MISMATCH/); }
+  try { fs.writeFileSync(extra, "extra", {mode:0o600}); assert.throws(() => verify(installed, lock), /MAIL_INSTALLED_MEMBER_MISMATCH/); }
   finally { fs.unlinkSync(extra); }
   const file = installed + "/capabilities/mail-service/index.js", original = fs.readFileSync(file);
   try { fs.appendFileSync(file, "\n// mutation"); assert.throws(() => api(), /MAIL_INSTALLED_MEMBER_MISMATCH/); }

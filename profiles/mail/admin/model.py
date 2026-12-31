@@ -1,5 +1,5 @@
 """Public administrative state and immutable transport projection; no credentials."""
-import copy,re,uuid,datetime
+import copy,re,uuid,datetime,os
 class Refusal(Exception):
  def __init__(self,code):self.code=code;super().__init__(code)
 def refuse(code):raise Refusal(code)
@@ -11,28 +11,59 @@ def address(value,domains):
  if domain not in domains or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,63}',user) or '..' in user or user.endswith('.'):refuse('MAIL_VALIDATION')
  return value
 def find(state,family,selector,deleted=False):
- key='mailboxes' if family=='mailbox' else 'accounts'
+ key='mailboxes' if family=='mailbox' else 'sender_domains' if family=='sender-domain' else 'accounts'
  for obj in state[key]:
-  if selector in (obj['id'],obj.get('address')) and (deleted or not obj.get('deleted')):return obj
+  if selector in (obj.get('id',obj.get('domain')),obj.get('address')) and (deleted or not obj.get('deleted')):return obj
  refuse('MAIL_NOT_FOUND')
 def initial(registry):
  s=copy.deepcopy(registry);s['reserved']=[]
+ sender_domains=s.pop('sender_domains',[])
  for b in s['mailboxes']:b.update(deleted=False,credential_generation=b.get('credential_generation',registry['generation']))
  for a in s['aliases']:a.update(deleted=False)
  for a in s['accounts']:
   target=a['envelope_from'][0];box=next((b for b in s['mailboxes'] if b['address']==target),None);alias=next((x for x in s['aliases'] if x['address']==target),None)
   a.update(deleted=False,dsn_native='dsn_mailbox_id' in a,dsn_mailbox=a.get('dsn_mailbox_id',box['id'] if box else alias['mailbox_id'] if alias else None))
+  if a['envelope_from'] and all(x.split('@')[-1] in sender_domains for x in a['envelope_from']) and 'dsn_mailbox_id' not in a:a.update(sender_only=True,dsn_native=False)
  return s
 def projection(s,generation):
  boxes=[{k:b[k] for k in ('id','address','quota_bytes','receive_enabled','imap_enabled','submission_enabled','credential_generation')} for b in s['mailboxes']]
  aliases=[{k:a[k] for k in ('address','mailbox_id','receive_enabled')} for a in s['aliases'] if not a['deleted']]
- accounts=[{k:a[k] for k in ('id','enabled','credential_generation','envelope_from','header_from')}|({'dsn_mailbox_id':a['dsn_mailbox']} if a.get('dsn_native') else {}) for a in s['accounts'] if not a['deleted']]
- return dict(contract='drumee.mail-registry/1',generation=generation,mailboxes=boxes,aliases=aliases,accounts=accounts)
+ accounts=[{k:a[k] for k in ('id','enabled','credential_generation','envelope_from','header_from')}|({'dsn_mailbox_id':a['dsn_mailbox']} if a.get('dsn_native') else {})|({'submission_limits':a['submission_limits']} if 'submission_limits' in a else {}) for a in s['accounts'] if not a['deleted']]
+ out=dict(contract='drumee.mail-registry/1',generation=generation,mailboxes=boxes,aliases=aliases,accounts=accounts)
+ catalog=sorted(d['domain'] for d in s.get('sender_domains',[]) if not d['deleted'])
+ if catalog:out['sender_domains']=catalog
+ return out
 def mutate(original,family,verb,selector,opts,domains,default_quota,public_mx=True):
  s=copy.deepcopy(original);data=None
  def reserved(addr):
   if addr in s['reserved'] or any(x['address']==addr for x in s['mailboxes']+s['aliases']):refuse('MAIL_ADDRESS_CONFLICT')
  def local(value):return address(value,domains)
+ catalog=s.get('sender_domains',[])
+ def outgoing(value):return address(value,[d['domain'] for d in catalog if not d['deleted'] and d['enabled']])
+ if family=='sender-domain':
+  if 'sender_domains' not in s:refuse('MAIL_SCHEMA_MIGRATION_REQUIRED')
+  if not isinstance(selector,str) or len(selector)>253 or len(selector.split('.'))<2 or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',label) for label in selector.split('.')):refuse('MAIL_VALIDATION')
+  if selector in domains:refuse('MAIL_DOMAIN_ROLE_CONFLICT')
+  if verb=='create':
+   if any(d['domain']==selector for d in catalog):refuse('MAIL_ADDRESS_CONFLICT')
+   if len([d for d in catalog if not d['deleted']])+len(domains)>=8:refuse('MAIL_DOMAIN_LIMIT')
+   selector_name=opts.get('dkim_selector',opts.get('selector',''))
+   if not re.fullmatch(r'[a-z][a-z0-9-]{0,62}',selector_name) or not re.fullmatch(r'secret:mail-dkim/[a-z][a-z0-9-]{0,62}',opts.get('key_ref','')) or not os.path.isabs(opts.get('key_file','')) or os.path.normpath(opts['key_file'])!=opts['key_file']:refuse('MAIL_VALIDATION')
+   if any(d['key_ref']==opts['key_ref'] for d in catalog):refuse('MAIL_ADDRESS_CONFLICT')
+   data=dict(domain=selector,enabled=True,deleted=False,selector=selector_name,key_ref=opts['key_ref']);catalog.append(data)
+  else:
+   data=find(s,family,selector,verb=='delete')
+   refs=[a for a in s['accounts'] if not a['deleted'] and any(x.split('@')[-1]==selector for k in ('envelope_from','header_from') for x in a[k])]
+   if verb=='delete':
+    if refs:refuse('MAIL_DOMAIN_IN_USE')
+    data.update(enabled=False,deleted=True)
+   elif verb in ('enable','disable'):
+    enabled=verb=='enable'
+    if enabled!=data['enabled']:
+     for a in refs:a['credential_generation']+=1
+    data['enabled']=enabled
+   else:refuse('MAIL_USAGE')
+  return s,data
  def retire_grants(addr):
   for a in s['accounts']:
    if a['deleted']:continue
@@ -81,13 +112,24 @@ def mutate(original,family,verb,selector,opts,domains,default_quota,public_mx=Tr
   if not re.fullmatch(r'[a-z][a-z0-9-]{0,62}',selector or ''):refuse('MAIL_VALIDATION')
   if verb=='create':
    if any(a['id']==selector for a in s['accounts']+s['mailboxes']):refuse('MAIL_ADDRESS_CONFLICT')
-   data=dict(id=selector,enabled=False,deleted=False,credential_generation=1,envelope_from=[],header_from=[],dsn_mailbox=None,dsn_native=True);s['accounts'].append(data)
+   data=dict(id=selector,enabled=False,deleted=False,credential_generation=1,envelope_from=[],header_from=[],dsn_mailbox=None,dsn_native=True)
+   if opts.get('sender_only'):
+    if 'sender_domains' not in s:refuse('MAIL_SCHEMA_MIGRATION_REQUIRED')
+    data.update(sender_only=True,dsn_native=False)
+   s['accounts'].append(data)
   else:data=find(s,family,selector,verb=='delete')
   if verb in ('create','update'):
-   data['dsn_native']=True
+   if not data.get('sender_only'):data['dsn_native']=True
+   if data.get('sender_only') and 'dsn_mailbox' in opts:refuse('MAIL_VALIDATION')
    for key in ('envelope_from','header_from'):
-    if key in opts:data[key]=sorted(set(local(x) for x in opts[key]))
+    if key in opts:data[key]=sorted(set((outgoing if data.get('sender_only') else local)(x) for x in opts[key]))
    if 'dsn_mailbox' in opts:data['dsn_mailbox']=find(s,'mailbox',opts['dsn_mailbox'])['id']
+   limits={k:opts[k] for k in ('per_minute','per_day','max_recipients') if k in opts}
+   if limits or opts.get('clear_limits'):
+    if 'sender_domains' not in s:refuse('MAIL_SCHEMA_MIGRATION_REQUIRED')
+    if limits and opts.get('clear_limits') or limits and (len(limits)!=3 or any(type(v)!=int or not 1<=v<=dict(per_minute=60,per_day=1000,max_recipients=20)[k] for k,v in limits.items())):refuse('MAIL_VALIDATION')
+    if limits:data['submission_limits']=limits
+    else:data.pop('submission_limits',None)
    if verb=='update':data['credential_generation']+=1
   elif verb in ('enable','disable','password','delete'):
    data['credential_generation']+=1
@@ -101,13 +143,15 @@ def mutate(original,family,verb,selector,opts,domains,default_quota,public_mx=Tr
   if a['deleted']:continue
   if not a['envelope_from'] or not a['header_from']:
    if family=='account' and verb in ('create','update','enable') and a is data:refuse('MAIL_VALIDATION')
-  if a['enabled'] and family=='account' and a is data and verb in ('create','update','enable'):
+  if a.get('sender_only') and family=='account' and a is data and verb in ('create','update','enable'):
+   for addr in a['envelope_from']+a['header_from']:outgoing(addr)
+  if a['enabled'] and not a.get('sender_only') and family=='account' and a is data and verb in ('create','update','enable'):
    dsn=next((b for b in s['mailboxes'] if b['id']==a['dsn_mailbox']),None)
    if not dsn or dsn['deleted'] or not dsn['receive_enabled']:refuse('MAIL_DEPENDENCY_UNAVAILABLE')
   if family=='account' and a is data and verb in ('create','update','enable'):
    for addr in a['header_from']:
     if addr in s['reserved'] or any(x['address']==addr and x.get('deleted') for x in s['mailboxes']+s['aliases']):refuse('MAIL_VALIDATION')
-  for addr in (a['envelope_from'] if family=='account' and a is data and verb in ('create','update','enable') else []):
+  for addr in (a['envelope_from'] if not a.get('sender_only') and family=='account' and a is data and verb in ('create','update','enable') else []):
    box=next((b for b in s['mailboxes'] if b['address']==addr),None)
    alias=next((b for b in s['aliases'] if b['address']==addr and not b['deleted']),None)
    target=box or (find(s,'mailbox',alias['mailbox_id']) if alias else None)

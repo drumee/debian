@@ -1,13 +1,14 @@
 """Archive boundary tests use synthetic bytes only; no service qualification claim."""
-import hashlib,importlib.util,json,os,pathlib,socket,sqlite3,tarfile,tempfile,unittest
+import hashlib,importlib.util,json,os,pathlib,socket,sqlite3,tarfile,tempfile,unittest,sys,uuid
 worker_path=pathlib.Path(__file__).resolve().parents[2]/'profiles/mail/admin/checkpoint_worker.py'
 spec=importlib.util.spec_from_file_location('checkpoint_worker',worker_path);worker=importlib.util.module_from_spec(spec);spec.loader.exec_module(worker)
 class Checkpoint(unittest.TestCase):
  def setUp(self):
+  self.previous_umask=os.umask(0o077)
   self.tmp=tempfile.TemporaryDirectory();self.base=pathlib.Path(self.tmp.name);self.source=self.base/'source';self.source.mkdir(mode=0o700);self.archive=self.base/'archive';self.archive.mkdir(mode=0o700);self.target=self.base/'target';self.target.mkdir(mode=0o700)
   (self.source/'generation-1').mkdir(mode=0o700);(self.source/'generation-1'/'record').write_bytes(b'synthetic-state');(self.source/'generation-1'/'record').chmod(0o600);(self.source/'current').symlink_to('generation-1')
   self.metadata=dict(uid=os.getuid(),gid=os.getgid(),generation=1);self.result=worker.capture(self.source,self.archive,self.metadata)
- def tearDown(self):self.tmp.cleanup()
+ def tearDown(self):self.tmp.cleanup();os.umask(self.previous_umask)
  def test_round_trip_exact_metadata_and_source_preserved(self):
   before=worker.inventory(self.source);worker.extract(self.archive,self.result['manifest_sha256'],self.target);self.assertEqual(worker.inventory(self.target),before);self.assertEqual(worker.inventory(self.source),before)
  def test_corruption_before_writes(self):
@@ -41,6 +42,21 @@ class Checkpoint(unittest.TestCase):
   self.native_sqlite(False)
  def test_incoherent_database_generation_refused_before_extract(self):
   self.native_sqlite(True)
+ def test_schema2_authority_round_trip(self):self.schema2(False)
+ def test_schema2_divergent_catalog_refused(self):self.schema2(True)
+ def schema2(self,forged):
+  sys.path.insert(0,str(worker_path.parent));from storage import Authority;from model import initial,projection;from migrations import transition
+  parent=self.source/'durable/operator-state';parent.mkdir(parents=True,mode=0o700);owner={'contract':'drumee.mail-owner/1','id':'synthetic-schema2'};a=Authority(parent/'admin',owner)
+  state=initial(dict(contract='drumee.mail-registry/1',generation=1,mailboxes=[],aliases=[],accounts=[]));a.store(state);a.put('applied_state',state);a.put('desired_revision',1);a.put('applied_revision',1);a.mark_initialized();transition(a,'up',str(uuid.uuid4()),1,{'domains':['receive.test'],'dkim':[]},'a'*64,authorized=True)
+  if forged:a.db.execute('INSERT INTO sender_domains VALUES(?,?)',('forged.test','{}'))
+  state=a.get('applied_state');a.db.execute('PRAGMA wal_checkpoint(TRUNCATE)');a.db.close()
+  public=self.source/'durable/registry/public';public.mkdir(parents=True);(public/'current.json').write_text(json.dumps(projection(state,1)));private=self.source/'durable/registry/private';private.mkdir();(private/'generation-1').mkdir();(private/'current').symlink_to('generation-1')
+  destination=self.base/'schema2-archive';destination.mkdir();receipt=worker.capture(self.source,destination,dict(self.metadata,root='/synthetic/mail',owner=owner,generation=1))
+  if forged:
+   with self.assertRaisesRegex(ValueError,'AUTHORITY_MISMATCH'):worker.extract(destination,receipt['manifest_sha256'],self.target)
+   self.assertEqual(list(self.target.iterdir()),[])
+  else:
+   worker.extract(destination,receipt['manifest_sha256'],self.target);d=sqlite3.connect(self.target/'durable/operator-state/admin/registry.sqlite3');self.assertEqual(d.execute('PRAGMA user_version').fetchone()[0],2);d.close()
  def native_sqlite(self,incoherent):
   directory=self.source/'durable/operator-state/admin';directory.mkdir(parents=True,mode=0o700);file=directory/'registry.sqlite3';owner={'contract':'drumee.mail-owner/1','id':'synthetic'}
   db=sqlite3.connect(file);db.execute('PRAGMA journal_mode=WAL');db.executescript('CREATE TABLE meta(key TEXT,value TEXT);CREATE TABLE operations(phase TEXT);')

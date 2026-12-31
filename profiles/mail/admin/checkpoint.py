@@ -7,7 +7,7 @@ at that root only after the source has been stopped, fenced and preserved.
 import argparse,hashlib,json,os,pathlib,resource,sqlite3,stat,subprocess,sys,time,uuid
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from storage import atomic,encode,private_read,safe_directory,service_lock,syncdir,check_runtime
-from model import Refusal,refuse
+from model import Refusal,refuse,projection
 BASE=pathlib.Path(__file__).parents[1]
 LOCK_FD=None
 HELPER='sha256:e5825aad42bc58632a89ec7950adbe76f1f658ac301b173ca7bbbf198c96078b'
@@ -58,8 +58,17 @@ def database(root,checkpoint=False):
   db.execute('PRAGMA trusted_schema=OFF')
   if db.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:refuse('MAIL_INTEGRITY_FAILURE')
   meta={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM meta')}
+  version=db.execute('PRAGMA user_version').fetchone()[0]
+  if version not in (0,2):refuse('MAIL_SCHEMA_UNSUPPORTED')
   if db.execute("SELECT count(*) FROM operations WHERE phase NOT IN ('applied','aborted')").fetchone()[0] or meta.get('desired_revision')!=meta.get('applied_revision'):refuse('MAIL_RECOVERY_REQUIRED')
   current=jsonfile(root/'durable/registry/public/current.json')
+  state=meta.get('applied_state')
+  if state is None or state!=meta.get('desired_state'):refuse('MAIL_INTEGRITY_FAILURE')
+  for table,key in [('mailboxes','id'),('accounts','id')]+([('sender_domains','domain')] if version==2 else []):
+   if {i:json.loads(v) for i,v in db.execute('SELECT '+key+',data FROM '+table)}!={x[key]:x for x in state.get(table,[])}:refuse('MAIL_INTEGRITY_FAILURE')
+  expected=projection(state,meta['applied_revision']);observed={k:current.get(k) for k in expected}
+  for b in observed['mailboxes']:b.setdefault('credential_generation',current['generation'])
+  if observed!=expected:refuse('MAIL_INTEGRITY_FAILURE')
   if current['generation']!=meta['applied_revision'] or os.readlink(root/'durable/registry/private/current')!='generation-'+str(current['generation']):refuse('MAIL_GENERATION_INCOHERENT')
   if checkpoint and db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()!=(0,0,0):refuse('MAIL_RECOVERY_WRITERS_PRESENT')
   return meta
