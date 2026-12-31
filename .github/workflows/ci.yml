@@ -70,6 +70,8 @@ jobs:
         with: { node-version: '20' }
       - name: Full test suite (tests/run-all.sh)
         run: tests/run-all.sh
+      - name: Interactive mailbox command sequencing
+        run: python3 -B tests/mail/create-mailbox.test.py
 
   minimal-application-contract:
     runs-on: ubuntu-latest

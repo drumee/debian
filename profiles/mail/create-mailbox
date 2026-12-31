@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+"""Convenient human mailbox provisioning through the existing guarded operator."""
+import argparse
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import uuid
+
+
+class OperatorError(Exception):
+    def __init__(self, code, request=None):
+        super().__init__(code)
+        self.request = request
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Create a mailbox and enable receiving, IMAP and SMTP. The operator prompts twice for a masked password (16–1024 UTF-8 bytes); no password file or argument.')
+    parser.add_argument('address', help='Full address in an already provisioned domain')
+    parser.add_argument('--quota-mib', type=int, default=1024, help='Quota in MiB (default: 1024, i.e. 1 GiB)')
+    parser.add_argument('--config', default='/srv/infra-mail-pilot/config.json', help='Existing mail operator configuration')
+    parser.add_argument('--operator', default='/opt/infra-mail-pilot/debian/profiles/mail/operator.js', help='Installed mail operator.js')
+    args = parser.parse_args(argv)
+    if args.quota_mib < 1 or args.quota_mib > 1048576:
+        parser.error('--quota-mib must be between 1 and 1048576')
+    if not re.fullmatch(r'[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+', args.address) or args.address.startswith('-'):
+        parser.error('provide one full email address')
+    if not pathlib.Path(args.config).is_absolute() or not pathlib.Path(args.operator).is_absolute():
+        parser.error('--config and --operator must be absolute paths')
+    base = ['/usr/bin/node', args.operator, 'mail']
+
+    def call(words, request=None):
+        # Password entry belongs entirely to the existing operator's /dev/tty reader.
+        # No password is read here, passed in argv, piped, logged or written to disk.
+        result = subprocess.run(base + words + ['--config', args.config, '--json'], capture_output=True, text=True)
+        try:
+            value = json.loads(result.stdout)
+        except (ValueError, UnicodeError):
+            raise OperatorError('OPERATOR_RESULT_UNAVAILABLE', request) from None
+        if result.returncode or not isinstance(value, dict) or value.get('ok') is not True:
+            code = value.get('code') if isinstance(value, dict) else None
+            raise OperatorError(code if isinstance(code, str) and re.fullmatch(r'[A-Z0-9_]+', code) else 'OPERATOR_REFUSED', request)
+        return value
+
+    def revision():
+        value = call(['status']).get('applied_revision')
+        if type(value) is not int or value < 0:
+            raise OperatorError('OPERATOR_REVISION_INVALID')
+        return str(value)
+
+    stage = 'before creation'
+    try:
+        rev = revision()
+        request = str(uuid.uuid4())
+        print('Create request: ' + request, flush=True)
+        stage = 'creation (do not blindly repeat an interrupted request)'
+        call(['mailbox', 'create', args.address, '--quota-bytes', str(args.quota_mib * 1048576), '--if-revision', rev, '--request-id', request, '--execute'], request)
+        stage = 'after creation; mailbox exists, activation must be completed separately'
+        rev = revision()
+        request = str(uuid.uuid4())
+        print('Enable request: ' + request, flush=True)
+        call(['mailbox', 'enable', args.address, '--scope', 'all', '--if-revision', rev, '--request-id', request, '--execute'], request)
+    except OperatorError as error:
+        print('Failed ' + stage + ': ' + str(error), file=sys.stderr)
+        if error.request:
+            print('Request: ' + error.request + '. Inspect operator status/reconciliation before retrying.', file=sys.stderr)
+        return 1
+    except (OSError, UnicodeError):
+        print('Operator unavailable ' + stage + '; inspect status before retrying.', file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print('\nCancelled ' + stage + '; inspect operator status before retrying.', file=sys.stderr)
+        return 130
+    print('Mailbox ready: ' + args.address + ' (IMAP, SMTP and receiving enabled; quota ' + str(args.quota_mib) + ' MiB)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
